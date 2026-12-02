@@ -577,11 +577,11 @@ StripPtpCollections (const uint8_t *in, size_t inLen, const PtpDescriptorInfo &p
 // Apple Native Multitouch Trackpad (MT2 / MTCompactV7, parser-type=1000)
 // ============================================================================
 
-// Matches AppleTopCaseHIDEventDriver "Trackpad Gen1- USB/SPI":
-//   VendorID = 0x05AC, ProductID = 0x0290 (656), ApplePreferenceCapability = 1
-//   (mechanical clickpad, MT Built-In = true, parser-type = 1000, BuildAMDWithMTInit = true).
+// Matches AppleTopCaseDriverV2 "Mac SPI MT - TopCase - 641" + "Actuator Event Driver - TopCase - 641":
+//   VendorID = 0x05AC, ProductID = 0x0281 (641), MT Built-In = true, TrackpadEmbedded = true,
+//   parser-type = 1000, parser-options = 39, BuildAMDWithMTInit = true.
 static constexpr uint16_t kAppleVendorId        = 0x05ACu;
-static constexpr uint16_t kAppleTrackpadPidGen1 = 0x0290u;
+static constexpr uint16_t kAppleTrackpadPid     = 0x0281u;
 static constexpr uint16_t kAppleTrackpadVersion = 0x0804u;
 
 static constexpr int32_t kMt2SpanX           = 8134;
@@ -612,6 +612,14 @@ static constexpr uint8_t kMt2ReportDescriptor[] = {
   0x06u, 0x00u, 0xFFu, 0x09u, 0x0Cu, 0x15u, 0x00u, 0x26u, 0xFFu, 0x00u, 0x75u, 0x08u, 0x95u, 0x10u, 0x85u, 0x3Fu,
   0x81u, 0x22u, 0xC0u, 0x06u, 0x00u, 0xFFu, 0x09u, 0x0Cu, 0xA1u, 0x01u, 0x06u, 0x00u, 0xFFu, 0x09u, 0x0Cu, 0x15u,
   0x00u, 0x26u, 0xFFu, 0x00u, 0x85u, 0x44u, 0x75u, 0x08u, 0x96u, 0x6Bu, 0x05u, 0x81u, 0x00u, 0xC0u,
+};
+
+// Companion Apple Actuator HID Report Descriptor (UsagePage 0xFF00, Usage 0x0D)
+// required for AppleActuatorHIDEventDriver to pair with 0x05AC:0x0281 click handling.
+static constexpr uint8_t kMt2ActuatorReportDescriptor[] = {
+  0x06u, 0x00u, 0xFFu, 0x09u, 0x0Du, 0xA1u, 0x01u, 0x06u, 0x00u, 0xFFu, 0x09u, 0x0Du,
+  0x15u, 0x00u, 0x26u, 0xFFu, 0x00u, 0x75u, 0x08u, 0x85u, 0x3Fu, 0x96u, 0x0Fu, 0x00u,
+  0x81u, 0x02u, 0x09u, 0x0Du, 0x85u, 0x53u, 0x96u, 0x3Fu, 0x00u, 0x91u, 0x02u, 0xC0u,
 };
 
 struct Mt2FingerFields {
@@ -676,7 +684,7 @@ PackMt2Header (uint8_t button, int8_t fallbackDx, int8_t fallbackDy, bool touchA
   out[6]  = 0x00u;
   out[7]  = touchActive ? 0x03u : 0x02u;
   out[8]  = 0x31u; // Inner MTCompactV7 report ID
-  out[9]  = static_cast<uint8_t> (((timestampMs & 0x1Fu) << 3) | 0x04u | (button & 0x01u));
+  out[9]  = static_cast<uint8_t> (((timestampMs & 0x1Fu) << 3) | 0x04u);
   out[10] = static_cast<uint8_t> ((timestampMs >> 5) & 0xFFu);
   out[11] = static_cast<uint8_t> ((timestampMs >> 13) & 0xFFu);
 }

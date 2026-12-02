@@ -26,10 +26,12 @@ static constexpr uint32_t kBaseLocationId      = 0x14400000u;
 
 static constexpr uint32_t kHidPageGenericDesktop = 0x01u;
 static constexpr uint32_t kHidUsageMouse         = 0x02u;
+static constexpr uint32_t kHidPageAppleVendor    = 0xFF00u;
+static constexpr uint32_t kHidUsageActuator      = 0x0Du;
 
 } // namespace
 
-// Virtual IOHIDDevice presenting a native Apple Trackpad (0x05AC:0x0290) so macOS's
+// Virtual IOHIDDevice presenting a native Apple Trackpad (0x05AC:0x0281) so macOS's
 // built-in AppleMultitouchTrackpadHIDEventDriver and MultitouchSupport.framework attach.
 class AcMultitouchTrackpad : public IOHIDDevice {
 OSDeclareDefaultStructors (AcMultitouchTrackpad)
@@ -232,7 +234,7 @@ AcMultitouchTrackpad::getReport (IOMemoryDescriptor *report, IOHIDReportType rep
 OSString *
 AcMultitouchTrackpad::newTransportString () const
 {
-  return OSString::withCString ("USB");
+  return OSString::withCString ("I2C");
 }
 
 OSString *
@@ -262,13 +264,13 @@ AcMultitouchTrackpad::newVendorIDNumber () const
 OSNumber *
 AcMultitouchTrackpad::newProductIDNumber () const
 {
-  return OSNumber::withNumber (ac_mt::kAppleTrackpadPidGen1, 16u);
+  return OSNumber::withNumber (ac_mt::kAppleTrackpadPid, 32u);
 }
 
 OSNumber *
 AcMultitouchTrackpad::newVersionNumber () const
 {
-  return OSNumber::withNumber (ac_mt::kAppleTrackpadVersion, 16u);
+  return OSNumber::withNumber (ac_mt::kAppleTrackpadVersion, 32u);
 }
 
 OSNumber *
@@ -348,6 +350,138 @@ AcMultitouchTrackpad::ingestPtpReport (const uint8_t *raw, size_t len, uint64_t 
 }
 
 // ============================================================================
+// Companion Virtual Actuator (IOHIDDevice, 0xFF00:0x000D)
+// ============================================================================
+
+// Minimal virtual Actuator HID device sharing VendorID/ProductID/LocationID with
+// AcMultitouchTrackpad so AppleActuatorHIDEventDriver pairs with it for click handling.
+class AcMultitouchActuator : public IOHIDDevice {
+OSDeclareDefaultStructors (AcMultitouchActuator)
+
+  private : uint32_t mSlotIndex = 0u;
+
+public:
+  using IOHIDDevice::setReport;
+
+  bool initWithSlot (uint32_t slotIndex);
+
+  virtual bool      start (IOService *provider) override;
+  virtual IOReturn  newReportDescriptor (IOMemoryDescriptor **descriptor) const override;
+  virtual IOReturn  setReport (IOMemoryDescriptor *report, IOHIDReportType reportType,
+                               IOOptionBits options = 0) override;
+  virtual OSString *newTransportString () const override;
+  virtual OSString *newManufacturerString () const override;
+  virtual OSString *newProductString () const override;
+  virtual OSString *newSerialNumberString () const override;
+  virtual OSNumber *newVendorIDNumber () const override;
+  virtual OSNumber *newProductIDNumber () const override;
+  virtual OSNumber *newVersionNumber () const override;
+  virtual OSNumber *newPrimaryUsagePageNumber () const override;
+  virtual OSNumber *newPrimaryUsageNumber () const override;
+  virtual OSNumber *newLocationIDNumber () const override;
+};
+
+OSDefineMetaClassAndStructors (AcMultitouchActuator, IOHIDDevice)
+
+  bool AcMultitouchActuator::initWithSlot (uint32_t slotIndex)
+{
+  if (!IOHIDDevice::init (nullptr)) {
+    return false;
+  }
+  mSlotIndex = slotIndex;
+  return true;
+}
+
+bool
+AcMultitouchActuator::start (IOService *provider)
+{
+  setProperty ("Built-In", kOSBooleanTrue);
+  setProperty ("HIDDefaultBehavior", "");
+  return IOHIDDevice::start (provider);
+}
+
+IOReturn
+AcMultitouchActuator::newReportDescriptor (IOMemoryDescriptor **descriptor) const
+{
+  if (descriptor == nullptr) {
+    return kIOReturnBadArgument;
+  }
+  IOBufferMemoryDescriptor *buf = IOBufferMemoryDescriptor::withBytes (
+    ac_mt::kMt2ActuatorReportDescriptor, sizeof (ac_mt::kMt2ActuatorReportDescriptor), kIODirectionNone);
+  if (buf == nullptr) {
+    return kIOReturnNoMemory;
+  }
+  *descriptor = buf;
+  return kIOReturnSuccess;
+}
+
+IOReturn
+AcMultitouchActuator::setReport (IOMemoryDescriptor *report, IOHIDReportType reportType, IOOptionBits options)
+{
+  return kIOReturnSuccess;
+}
+
+OSString *
+AcMultitouchActuator::newTransportString () const
+{
+  return OSString::withCString ("I2C");
+}
+
+OSString *
+AcMultitouchActuator::newManufacturerString () const
+{
+  return OSString::withCString ("Apple Inc.");
+}
+
+OSString *
+AcMultitouchActuator::newProductString () const
+{
+  return OSString::withCString ("Apple Internal Keyboard / Trackpad");
+}
+
+OSString *
+AcMultitouchActuator::newSerialNumberString () const
+{
+  return OSString::withCString ("A64Core Multitouch Actuator");
+}
+
+OSNumber *
+AcMultitouchActuator::newVendorIDNumber () const
+{
+  return OSNumber::withNumber (ac_mt::kAppleVendorId, 16u);
+}
+
+OSNumber *
+AcMultitouchActuator::newProductIDNumber () const
+{
+  return OSNumber::withNumber (ac_mt::kAppleTrackpadPid, 32u);
+}
+
+OSNumber *
+AcMultitouchActuator::newVersionNumber () const
+{
+  return OSNumber::withNumber (ac_mt::kAppleTrackpadVersion, 32u);
+}
+
+OSNumber *
+AcMultitouchActuator::newPrimaryUsagePageNumber () const
+{
+  return OSNumber::withNumber (kHidPageAppleVendor, 32u);
+}
+
+OSNumber *
+AcMultitouchActuator::newPrimaryUsageNumber () const
+{
+  return OSNumber::withNumber (kHidUsageActuator, 32u);
+}
+
+OSNumber *
+AcMultitouchActuator::newLocationIDNumber () const
+{
+  return OSNumber::withNumber (kBaseLocationId + mSlotIndex, 32u);
+}
+
+// ============================================================================
 // AcMultitouch Hub Service (IOService on IOResources)
 // ============================================================================
 
@@ -355,9 +489,10 @@ class AcMultitouch : public IOService {
 OSDeclareDefaultStructors (AcMultitouch)
 
   private : struct TrackpadSlot {
-    bool                  inUse  = false;
-    uint64_t              handle = 0ULL;
-    AcMultitouchTrackpad *device = nullptr;
+    bool                  inUse    = false;
+    uint64_t              handle   = 0ULL;
+    AcMultitouchTrackpad *device   = nullptr;
+    AcMultitouchActuator *actuator = nullptr;
   };
 
   IOLock         *mLock       = nullptr;
@@ -524,9 +659,26 @@ AcMultitouch::attachPtpDevice (AcMtPtpAttachRequest *req)
     return kIOReturnError;
   }
 
+  AcMultitouchActuator *act = OSTypeAlloc (AcMultitouchActuator);
+  if ((act == nullptr) || !act->initWithSlot (slotIdx) || !act->attach (this) || !act->start (this)) {
+    if (act != nullptr) {
+      if (act->getProvider () == this) {
+        act->detach (this);
+      }
+      act->release ();
+    }
+    dev->terminate (kIOServiceRequired | kIOServiceSynchronous);
+    dev->release ();
+    IOLockLock (mLock);
+    mSlots[slotIdx].inUse = false;
+    IOLockUnlock (mLock);
+    return kIOReturnError;
+  }
+
   IOLockLock (mLock);
-  mSlots[slotIdx].handle = handle;
-  mSlots[slotIdx].device = dev;
+  mSlots[slotIdx].handle   = handle;
+  mSlots[slotIdx].device   = dev;
+  mSlots[slotIdx].actuator = act;
   IOLockUnlock (mLock);
 
   req->outHandle = handle;
@@ -568,24 +720,33 @@ AcMultitouch::detachPtpDevice (uint64_t handle)
   }
 
   AcMultitouchTrackpad *dev = nullptr;
+  AcMultitouchActuator *act = nullptr;
   IOLockLock (mLock);
   for (uint32_t i = 0u; i < kMaxVirtualTrackpads; i++) {
     if (mSlots[i].inUse && (mSlots[i].handle == handle)) {
-      dev              = mSlots[i].device;
-      mSlots[i].device = nullptr;
-      mSlots[i].handle = 0ULL;
-      mSlots[i].inUse  = false;
+      dev                = mSlots[i].device;
+      act                = mSlots[i].actuator;
+      mSlots[i].device   = nullptr;
+      mSlots[i].actuator = nullptr;
+      mSlots[i].handle   = 0ULL;
+      mSlots[i].inUse    = false;
       break;
     }
   }
   IOLockUnlock (mLock);
 
-  if (dev == nullptr) {
+  if ((dev == nullptr) && (act == nullptr)) {
     return kIOReturnNotFound;
   }
 
-  dev->terminate (kIOServiceRequired | kIOServiceSynchronous);
-  dev->release ();
+  if (act != nullptr) {
+    act->terminate (kIOServiceRequired | kIOServiceSynchronous);
+    act->release ();
+  }
+  if (dev != nullptr) {
+    dev->terminate (kIOServiceRequired | kIOServiceSynchronous);
+    dev->release ();
+  }
   return kIOReturnSuccess;
 }
 
